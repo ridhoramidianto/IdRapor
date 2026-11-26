@@ -1,0 +1,8 @@
+name = "idrapor"
+compatibility_date = "2026-11-26"
+pages_build_output_dir = "./dist"
+
+[[d1_databases]]
+binding = "idrapor_db"
+database_name = "idrapor-db"
+database_id = "929fcefb-6dbe-4714-a4b1-ab370278602d"

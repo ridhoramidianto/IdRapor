@@ -1,0 +1,21 @@
+{
+  "routes": [
+    {
+      "routePath": "/api/workspace/:uid",
+      "mountPath": "/api/workspace",
+      "method": "GET",
+      "module": [
+        "api/workspace/[uid].ts:onRequestGet"
+      ]
+    },
+    {
+      "routePath": "/api/workspace/:uid",
+      "mountPath": "/api/workspace",
+      "method": "POST",
+      "module": [
+        "api/workspace/[uid].ts:onRequestPost"
+      ]
+    }
+  ],
+  "baseURL": "/"
+}

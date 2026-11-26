@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>idRapor — Aplikasi Rapor Kurikulum Merdeka SD, SMP, SMA</title>
+    <link rel="icon" type="image/png" href="/assets/aistudio/idrapor_logo_fix_9b8612f9.png" />
+    <link rel="apple-touch-icon" href="/assets/aistudio/idrapor_logo_fix_9b8612f9.png" />
+    <meta
+      name="description"
+      content="Kelola nilai siswa lebih mudah dengan IdRapor. Aplikasi rapor Kurikulum Merdeka SD, SMP, SMA berbasis Deep Learning lengkap dengan asesmen & cetak rapor."
+    />
+    <meta property="og:title" content="idRapor — Aplikasi Rapor Kurikulum Merdeka SD, SMP, SMA" />
+    <meta
+      property="og:description"
+      content="Kelola nilai siswa lebih mudah dengan IdRapor. Aplikasi rapor Kurikulum Merdeka SD, SMP, SMA berbasis Deep Learning lengkap dengan asesmen & cetak rapor."
+    />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400..700;1,9..40,400..600&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap"
+      rel="stylesheet"
+    />
+    <script>
+      (function () {
+        try {
+          var key = 'idrapor_theme_mode_v1';
+          var mode = localStorage.getItem(key);
+          if (mode !== 'light' && mode !== 'dark' && mode !== 'system') {
+            mode = 'light';
+          }
+          var isDark =
+            mode === 'dark' ||
+            (mode === 'system' &&
+              window.matchMedia &&
+              window.matchMedia('(prefers-color-scheme: dark)').matches);
+          var root = document.documentElement;
+          root.classList.toggle('dark', isDark);
+          root.style.colorScheme = isDark ? 'dark' : 'light';
+          root.dataset.themeMode = mode;
+        } catch (e) {}
+      })();
+    </script>
+  </head>
+  <body class="antialiased selection:bg-[#CFDEFF] selection:text-[#264790]">
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

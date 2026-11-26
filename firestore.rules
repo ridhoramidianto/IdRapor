@@ -1,0 +1,597 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net: Default-Deny Catch-All
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---------------------------------------------------------
+    // Global Hardened Primitives
+    // ---------------------------------------------------------
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isEmailVerified() {
+      return isSignedIn()
+        && request.auth.token.email is string
+        && request.auth.token.email.size() >= 3
+        && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function emailKey(email) {
+      return email.lower().replace('[^a-z0-9_-]', '_');
+    }
+
+    function isBootstrappedAdmin() {
+      return isEmailVerified()
+        && request.auth.token.email.lower() == 'juin.mobilelegend@gmail.com';
+    }
+
+    function hasValidManagedAccess() {
+      return isEmailVerified()
+        && exists(/databases/$(database)/documents/managedUsers/$(emailKey(request.auth.token.email)))
+        && get(/databases/$(database)/documents/managedUsers/$(emailKey(request.auth.token.email))).data.email == request.auth.token.email.lower()
+        && get(/databases/$(database)/documents/managedUsers/$(emailKey(request.auth.token.email))).data.status == 'active'
+        && (
+          get(/databases/$(database)/documents/managedUsers/$(emailKey(request.auth.token.email))).data.hasExpiry == false
+          || get(/databases/$(database)/documents/managedUsers/$(emailKey(request.auth.token.email))).data.expiresAt > request.time
+        );
+    }
+
+    function isManagedAdmin() {
+      return hasValidManagedAccess()
+        && get(/databases/$(database)/documents/managedUsers/$(emailKey(request.auth.token.email))).data.role == 'admin';
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin() || isManagedAdmin();
+    }
+
+    function isAllowedWorkspaceUser() {
+      return isBootstrappedAdmin() || hasValidManagedAccess();
+    }
+
+    function isOwner(userId) {
+      return isEmailVerified() && request.auth.uid == userId;
+    }
+
+    function isWorkspaceOwnerAfter(userId) {
+      return isOwner(userId)
+        && isAllowedWorkspaceUser()
+        && existsAfter(/databases/$(database)/documents/workspaces/$(userId))
+        && getAfter(/databases/$(database)/documents/workspaces/$(userId)).data.ownerId == request.auth.uid;
+    }
+
+    function isWorkspaceOwnerExisting(userId) {
+      return isOwner(userId)
+        && isAllowedWorkspaceUser()
+        && exists(/databases/$(database)/documents/workspaces/$(userId))
+        && get(/databases/$(database)/documents/workspaces/$(userId)).data.ownerId == request.auth.uid;
+    }
+
+    // ---------------------------------------------------------
+    // Validation Blueprints
+    // ---------------------------------------------------------
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'email', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'email', 'photoURL', 'themeMode', 'createdAt', 'updatedAt'])
+        && data.uid is string
+        && data.uid == userId
+        && data.uid == request.auth.uid
+        && data.email is string
+        && data.email.size() >= 3
+        && data.email.size() <= 160
+        && (!('displayName' in data) || (data.displayName is string && data.displayName.size() <= 120))
+        && (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 500))
+        && (!('themeMode' in data) || data.themeMode in ['light', 'dark', 'system'])
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidManagedUser(data, accessId) {
+      return data.keys().hasAll([
+          'accessId', 'email', 'displayName', 'role', 'status',
+          'hasExpiry', 'createdByUid', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'accessId', 'email', 'displayName', 'role', 'status',
+          'hasExpiry', 'expiresAt', 'schoolLabel', 'notes',
+          'createdByUid', 'createdAt', 'updatedAt'
+        ])
+        && data.accessId is string
+        && data.accessId == accessId
+        && data.email is string
+        && data.email.size() >= 3
+        && data.email.size() <= 160
+        && data.email == data.email.lower()
+        && data.accessId == emailKey(data.email)
+        && data.displayName is string
+        && data.displayName.size() >= 1
+        && data.displayName.size() <= 120
+        && data.role in ['admin', 'guru']
+        && data.status in ['active', 'suspended']
+        && data.hasExpiry is bool
+        && (
+          !data.hasExpiry
+          || ('expiresAt' in data && data.expiresAt is timestamp)
+        )
+        && (!('expiresAt' in data) || data.expiresAt == null || data.expiresAt is timestamp)
+        && (!('schoolLabel' in data) || (data.schoolLabel is string && data.schoolLabel.size() <= 160))
+        && (!('notes' in data) || (data.notes is string && data.notes.size() <= 400))
+        && data.createdByUid is string
+        && data.createdByUid.size() >= 1
+        && data.createdByUid.size() <= 128
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidActiveSession(data, accessId) {
+      return data.keys().hasAll([
+          'accessId', 'uid', 'email', 'sessionId',
+          'active', 'expiresAt', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'accessId', 'uid', 'email', 'sessionId',
+          'active', 'expiresAt', 'lastLoginAt', 'lastLogoutAt', 'createdAt', 'updatedAt'
+        ])
+        && data.accessId is string
+        && data.accessId == accessId
+        && data.uid is string
+        && data.uid.size() >= 1
+        && data.uid.size() <= 128
+        && data.uid.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.email is string
+        && data.email.size() >= 3
+        && data.email.size() <= 160
+        && data.email == data.email.lower()
+        && data.accessId == emailKey(data.email)
+        && data.sessionId is string
+        && data.sessionId.size() >= 12
+        && data.sessionId.size() <= 96
+        && data.sessionId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.active is bool
+        && data.expiresAt is timestamp
+        && (!('lastLoginAt' in data) || data.lastLoginAt is timestamp)
+        && (!('lastLogoutAt' in data) || data.lastLogoutAt is timestamp)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAccessRequest(data, accessId) {
+      return data.keys().hasAll([
+          'accessId', 'uid', 'email', 'displayName', 'status',
+          'attemptCount', 'lastAttemptAt', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'accessId', 'uid', 'email', 'displayName', 'photoURL', 'status',
+          'attemptCount', 'lastAttemptAt', 'reviewedByUid', 'reviewedAt',
+          'createdAt', 'updatedAt'
+        ])
+        && data.accessId is string
+        && data.accessId == accessId
+        && data.uid is string
+        && data.uid.size() >= 1
+        && data.uid.size() <= 128
+        && data.uid.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.email is string
+        && data.email.size() >= 3
+        && data.email.size() <= 160
+        && data.email == data.email.lower()
+        && data.accessId == emailKey(data.email)
+        && data.displayName is string
+        && data.displayName.size() >= 1
+        && data.displayName.size() <= 120
+        && (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 500))
+        && data.status in ['pending', 'approved', 'rejected']
+        && data.attemptCount is int
+        && data.attemptCount >= 1
+        && data.attemptCount <= 100000
+        && data.lastAttemptAt is timestamp
+        && (!('reviewedByUid' in data) || (
+          data.reviewedByUid is string
+          && data.reviewedByUid.size() >= 1
+          && data.reviewedByUid.size() <= 128
+          && data.reviewedByUid.matches('^[a-zA-Z0-9_\\-]+$')
+        ))
+        && (!('reviewedAt' in data) || data.reviewedAt is timestamp)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidWorkspaceConfig(data, userId) {
+      return data.keys().hasAll(['ownerId', 'school', 'weights', 'kokurikulerConfig', 'printPreferences', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'school', 'weights', 'kokurikulerConfig', 'printPreferences', 'unitReportConfig', 'createdAt', 'updatedAt'])
+        && data.ownerId is string
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && data.school is map
+        && data.school.namaSekolah is string
+        && data.school.namaSekolah.size() <= 160
+        && data.school.jenjang in ['SD', 'SMP', 'SMA']
+        && data.weights is map
+        && data.kokurikulerConfig is map
+        && data.printPreferences is map
+        && (!('unitReportConfig' in data) || data.unitReportConfig is map)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidStudentRecord(data) {
+      return data.keys().hasAll([
+          'ownerId', 'no', 'nisn', 'noInduk', 'namaSiswa', 'jenisKelamin',
+          'orangTua', 'wali', 'absensi', 'keputusan', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'no', 'nisn', 'noInduk', 'namaSiswa', 'tempatLahir',
+          'tanggalLahir', 'jenisKelamin', 'agama', 'pendidikanSebelumnya',
+          'alamatSiswa', 'fotoBase64', 'orangTua', 'wali', 'absensi',
+          'catatanWaliKelas', 'keputusan', 'kelasTujuan', 'mutasi', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string
+        && data.ownerId == request.auth.uid
+        && data.no is int
+        && data.no >= 1
+        && data.nisn is string && data.nisn.size() <= 32
+        && data.noInduk is string && data.noInduk.size() <= 32
+        && data.namaSiswa is string && data.namaSiswa.size() >= 1 && data.namaSiswa.size() <= 160
+        && data.jenisKelamin in ['L', 'P']
+        && (!('tempatLahir' in data) || (data.tempatLahir is string && data.tempatLahir.size() <= 100))
+        && (!('tanggalLahir' in data) || (data.tanggalLahir is string && data.tanggalLahir.size() <= 40))
+        && (!('agama' in data) || (data.agama is string && data.agama.size() <= 40))
+        && (!('pendidikanSebelumnya' in data) || (data.pendidikanSebelumnya is string && data.pendidikanSebelumnya.size() <= 120))
+        && (!('alamatSiswa' in data) || (data.alamatSiswa is string && data.alamatSiswa.size() <= 300))
+        && (!('fotoBase64' in data) || (data.fotoBase64 is string && data.fotoBase64.size() <= 200000))
+        && data.orangTua is map
+        && data.wali is map
+        && data.absensi is map
+        && (!('catatanWaliKelas' in data) || (data.catatanWaliKelas is string && data.catatanWaliKelas.size() <= 1000))
+        && data.keputusan in ['NAIK', 'TIDAK_NAIK', 'LULUS', 'TIDAK_LULUS']
+        && (!('kelasTujuan' in data) || (data.kelasTujuan is string && data.kelasTujuan.size() <= 80))
+        && (!('mutasi' in data) || (data.mutasi is list && data.mutasi.size() <= 5 && (data.mutasi.size() == 0 || data.mutasi[0] is map)))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSubjectRecord(data) {
+      return data.keys().hasAll(['ownerId', 'nama', 'kode', 'urutan', 'units', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'nama', 'kode', 'urutan', 'isReligionSubject', 'units', 'createdAt', 'updatedAt'])
+        && data.ownerId is string
+        && data.ownerId == request.auth.uid
+        && data.nama is string && data.nama.size() >= 1 && data.nama.size() <= 160
+        && data.kode is string && data.kode.size() >= 1 && data.kode.size() <= 32
+        && data.urutan is int && data.urutan >= 1
+        && (!('isReligionSubject' in data) || data.isReligionSubject is bool)
+        && data.units is list && data.units.size() <= 80
+        && (data.units.size() == 0 || data.units[0] is map)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidExtracurricularRecord(data) {
+      return data.keys().hasAll(['ownerId', 'nama', 'pembina', 'keteranganDefault', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'nama', 'pembina', 'keteranganDefault', 'createdAt', 'updatedAt'])
+        && data.ownerId is string
+        && data.ownerId == request.auth.uid
+        && data.nama is string && data.nama.size() >= 1 && data.nama.size() <= 120
+        && data.pembina is string && data.pembina.size() <= 120
+        && data.keteranganDefault is string && data.keteranganDefault.size() <= 600
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAssessmentRecord(data, studentId) {
+      return data.keys().hasAll(['ownerId', 'studentId', 'summativeBySubject', 'formativeBySubject', 'extras', 'kokurikulerByDim', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'studentId', 'summativeBySubject', 'formativeBySubject', 'extras', 'kokurikulerByDim', 'createdAt', 'updatedAt'])
+        && data.ownerId is string
+        && data.ownerId == request.auth.uid
+        && data.studentId is string
+        && data.studentId == studentId
+        && data.studentId.size() <= 128
+        && data.summativeBySubject is map
+        && data.formativeBySubject is map
+        && data.extras is list && data.extras.size() <= 20
+        && (data.extras.size() == 0 || data.extras[0] is map)
+        && data.kokurikulerByDim is map
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // ---------------------------------------------------------
+    // Collection Rules
+    // ---------------------------------------------------------
+    match /test/connection {
+      allow get: if true;
+      allow list, write: if false;
+    }
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if false;
+      allow create: if isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'photoURL', 'themeMode', 'updatedAt']);
+      allow delete: if isValidId(userId) && isOwner(userId);
+    }
+
+    match /managedUsers/{accessId} {
+      allow get: if isValidId(accessId)
+        && isEmailVerified()
+        && (isAdmin() || accessId == emailKey(request.auth.token.email));
+      allow list: if isAdmin() || (isEmailVerified() && resource.data.email == request.auth.token.email.lower());
+      allow create: if isValidId(accessId)
+        && isAdmin()
+        && isValidManagedUser(incoming(), accessId)
+        && incoming().createdByUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(accessId)
+        && isAdmin()
+        && isValidManagedUser(incoming(), accessId)
+        && incoming().accessId == existing().accessId
+        && incoming().email == existing().email
+        && incoming().createdByUid == existing().createdByUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName', 'role', 'status', 'hasExpiry', 'expiresAt', 'schoolLabel', 'notes', 'updatedAt'
+        ]);
+      allow delete: if isValidId(accessId) && isAdmin();
+    }
+
+    match /activeSessions/{accessId} {
+      allow get: if isValidId(accessId)
+        && isEmailVerified()
+        && (isAdmin() || accessId == emailKey(request.auth.token.email));
+      allow list: if isAdmin()
+        || (isEmailVerified() && resource.data.email == request.auth.token.email.lower());
+      allow create: if isValidId(accessId)
+        && isEmailVerified()
+        && accessId == emailKey(request.auth.token.email)
+        && isAllowedWorkspaceUser()
+        && isValidActiveSession(incoming(), accessId)
+        && incoming().uid == request.auth.uid
+        && incoming().email == request.auth.token.email.lower()
+        && incoming().active == true
+        && (!('lastLoginAt' in incoming()) || incoming().lastLoginAt == request.time)
+        && !('lastLogoutAt' in incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(accessId)
+        && isEmailVerified()
+        && isValidActiveSession(incoming(), accessId)
+        && incoming().accessId == existing().accessId
+        && incoming().email == existing().email
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (
+            accessId == emailKey(request.auth.token.email)
+            && isAllowedWorkspaceUser()
+            && incoming().uid == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'uid', 'sessionId', 'active', 'expiresAt', 'lastLoginAt', 'lastLogoutAt', 'updatedAt'
+            ])
+            && (
+              incoming().sessionId == existing().sessionId
+              || existing().active == false
+              || existing().expiresAt <= request.time
+            )
+            && (
+              !incoming().diff(existing()).affectedKeys().hasAny(['lastLoginAt'])
+              || (incoming().lastLoginAt == request.time && incoming().active == true)
+            )
+            && (
+              !incoming().diff(existing()).affectedKeys().hasAny(['lastLogoutAt'])
+              || (incoming().lastLogoutAt == request.time && incoming().active == false)
+            )
+          )
+          || (
+            isAdmin()
+            && incoming().uid == existing().uid
+            && incoming().sessionId == existing().sessionId
+            && incoming().active == false
+            && incoming().expiresAt <= request.time
+            && incoming().lastLogoutAt == request.time
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'active', 'expiresAt', 'lastLogoutAt', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isValidId(accessId) && isAdmin();
+    }
+
+    match /accessRequests/{accessId} {
+      allow get: if isValidId(accessId)
+        && isEmailVerified()
+        && (isAdmin() || accessId == emailKey(request.auth.token.email));
+      allow list: if isAdmin()
+        || (isEmailVerified() && resource.data.email == request.auth.token.email.lower());
+      allow create: if isValidId(accessId)
+        && isEmailVerified()
+        && accessId == emailKey(request.auth.token.email)
+        && isValidAccessRequest(incoming(), accessId)
+        && incoming().uid == request.auth.uid
+        && incoming().email == request.auth.token.email.lower()
+        && incoming().status == 'pending'
+        && incoming().attemptCount == 1
+        && !('reviewedByUid' in incoming())
+        && !('reviewedAt' in incoming())
+        && incoming().lastAttemptAt == request.time
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(accessId)
+        && isEmailVerified()
+        && isValidAccessRequest(incoming(), accessId)
+        && incoming().accessId == existing().accessId
+        && incoming().email == existing().email
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (
+            isAdmin()
+            && incoming().uid == existing().uid
+            && incoming().attemptCount == existing().attemptCount
+            && incoming().lastAttemptAt == existing().lastAttemptAt
+            && incoming().status in ['approved', 'rejected']
+            && incoming().reviewedByUid == request.auth.uid
+            && incoming().reviewedAt == request.time
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'reviewedByUid', 'reviewedAt', 'updatedAt'
+            ])
+          )
+          || (
+            accessId == emailKey(request.auth.token.email)
+            && existing().status == 'pending'
+            && incoming().status == 'pending'
+            && incoming().uid == request.auth.uid
+            && incoming().attemptCount == existing().attemptCount + 1
+            && incoming().lastAttemptAt == request.time
+            && !('reviewedByUid' in incoming())
+            && !('reviewedAt' in incoming())
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'uid', 'displayName', 'photoURL', 'attemptCount', 'lastAttemptAt', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isValidId(accessId) && isAdmin();
+    }
+
+    match /workspaces/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId) && isAllowedWorkspaceUser();
+      allow list: if false;
+      allow create: if isValidId(userId)
+        && isOwner(userId)
+        && isAllowedWorkspaceUser()
+        && isValidWorkspaceConfig(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId)
+        && isOwner(userId)
+        && isAllowedWorkspaceUser()
+        && isValidWorkspaceConfig(incoming(), userId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'school', 'weights', 'kokurikulerConfig', 'printPreferences', 'unitReportConfig', 'updatedAt'
+        ]);
+      allow delete: if isValidId(userId) && isOwner(userId) && isAllowedWorkspaceUser();
+
+      match /students/{studentId} {
+        allow get: if isValidId(userId) && isValidId(studentId) && isWorkspaceOwnerExisting(userId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isValidId(userId) && isValidId(studentId)
+          && isOwner(userId)
+          && isAllowedWorkspaceUser()
+          && isValidStudentRecord(incoming())
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && isWorkspaceOwnerAfter(userId);
+        allow update: if isValidId(userId) && isValidId(studentId)
+          && isWorkspaceOwnerExisting(userId)
+          && isValidStudentRecord(incoming())
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'no', 'nisn', 'noInduk', 'namaSiswa', 'tempatLahir', 'tanggalLahir',
+            'jenisKelamin', 'agama', 'pendidikanSebelumnya', 'alamatSiswa',
+            'fotoBase64', 'orangTua', 'wali', 'absensi', 'catatanWaliKelas',
+            'keputusan', 'kelasTujuan', 'mutasi', 'updatedAt'
+          ]);
+        allow delete: if isValidId(userId) && isValidId(studentId) && isWorkspaceOwnerExisting(userId);
+      }
+
+      match /subjects/{subjectId} {
+        allow get: if isValidId(userId) && isValidId(subjectId) && isWorkspaceOwnerExisting(userId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isValidId(userId) && isValidId(subjectId)
+          && isOwner(userId)
+          && isAllowedWorkspaceUser()
+          && isValidSubjectRecord(incoming())
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && isWorkspaceOwnerAfter(userId);
+        allow update: if isValidId(userId) && isValidId(subjectId)
+          && isWorkspaceOwnerExisting(userId)
+          && isValidSubjectRecord(incoming())
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'nama', 'kode', 'urutan', 'isReligionSubject', 'units', 'updatedAt'
+          ]);
+        allow delete: if isValidId(userId) && isValidId(subjectId) && isWorkspaceOwnerExisting(userId);
+      }
+
+      match /extracurriculars/{extraId} {
+        allow get: if isValidId(userId) && isValidId(extraId) && isWorkspaceOwnerExisting(userId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isValidId(userId) && isValidId(extraId)
+          && isOwner(userId)
+          && isAllowedWorkspaceUser()
+          && isValidExtracurricularRecord(incoming())
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && isWorkspaceOwnerAfter(userId);
+        allow update: if isValidId(userId) && isValidId(extraId)
+          && isWorkspaceOwnerExisting(userId)
+          && isValidExtracurricularRecord(incoming())
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'nama', 'pembina', 'keteranganDefault', 'updatedAt'
+          ]);
+        allow delete: if isValidId(userId) && isValidId(extraId) && isWorkspaceOwnerExisting(userId);
+      }
+
+      match /assessments/{studentId} {
+        allow get: if isValidId(userId) && isValidId(studentId) && isWorkspaceOwnerExisting(userId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isValidId(userId) && isValidId(studentId)
+          && isOwner(userId)
+          && isAllowedWorkspaceUser()
+          && isValidAssessmentRecord(incoming(), studentId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && isWorkspaceOwnerAfter(userId);
+        allow update: if isValidId(userId) && isValidId(studentId)
+          && isWorkspaceOwnerExisting(userId)
+          && isValidAssessmentRecord(incoming(), studentId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().studentId == existing().studentId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'summativeBySubject', 'formativeBySubject', 'extras', 'kokurikulerByDim', 'updatedAt'
+          ]);
+        allow delete: if isValidId(userId) && isValidId(studentId) && isWorkspaceOwnerExisting(userId);
+      }
+    }
+  }
+}

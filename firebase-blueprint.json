@@ -1,0 +1,206 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated teacher/admin profile stored privately per user.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "photoURL": { "type": "string", "maxLength": 500 },
+        "themeMode": { "type": "string", "enum": ["light", "dark", "system"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "createdAt", "updatedAt"]
+    },
+    "WorkspaceConfig": {
+      "title": "WorkspaceConfig",
+      "description": "School identity, grading weights, kokurikuler configuration, and print preferences for a teacher's E-Rapor workspace.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "school": { "type": "object", "description": "Identitas Sekolah, Kepala Sekolah, and Wali Kelas" },
+        "weights": { "type": "object", "description": "Summative grading weight percentages" },
+        "kokurikulerConfig": { "type": "object", "description": "Deep Learning kokurikuler theme and dimensions" },
+        "printPreferences": { "type": "object", "description": "Font, paper size, margins, and section visibility settings" },
+        "unitReportConfig": { "type": "object", "description": "Unit progress report periods, unit selections, per-period homeroom notes, and print options" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "school", "weights", "kokurikulerConfig", "printPreferences", "createdAt", "updatedAt"]
+    },
+    "StudentRecord": {
+      "title": "StudentRecord",
+      "description": "Student biodata, parent/guardian info, attendance, homeroom note, and promotion decision.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "no": { "type": "integer" },
+        "nisn": { "type": "string", "maxLength": 32 },
+        "noInduk": { "type": "string", "maxLength": 32 },
+        "namaSiswa": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "tempatLahir": { "type": "string", "maxLength": 100 },
+        "tanggalLahir": { "type": "string", "maxLength": 40 },
+        "jenisKelamin": { "type": "string", "enum": ["L", "P"] },
+        "agama": { "type": "string", "maxLength": 40 },
+        "pendidikanSebelumnya": { "type": "string", "maxLength": 120 },
+        "alamatSiswa": { "type": "string", "maxLength": 300 },
+        "fotoBase64": { "type": "string", "maxLength": 200000 },
+        "orangTua": { "type": "object" },
+        "wali": { "type": "object" },
+        "absensi": { "type": "object" },
+        "catatanWaliKelas": { "type": "string", "maxLength": 1000 },
+        "keputusan": { "type": "string", "enum": ["NAIK", "TIDAK_NAIK", "LULUS", "TIDAK_LULUS"] },
+        "kelasTujuan": { "type": "string", "maxLength": 80 },
+        "mutasi": { "type": "array", "description": "Bounded school transfer (mutasi) records (max 5 rows)" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "no", "nisn", "noInduk", "namaSiswa", "jenisKelamin", "orangTua", "wali", "absensi", "keputusan", "createdAt", "updatedAt"]
+    },
+    "SubjectRecord": {
+      "title": "SubjectRecord",
+      "description": "Compulsory subject with bounded Ruang Lingkup units and Tujuan Pembelajaran.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "nama": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "kode": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "urutan": { "type": "integer" },
+        "isReligionSubject": { "type": "boolean", "description": "When true, units are scoped per student religion" },
+        "units": { "type": "array", "description": "Bounded list of scope units and TPs (max 80)" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "nama", "kode", "urutan", "units", "createdAt", "updatedAt"]
+    },
+    "ExtracurricularRecord": {
+      "title": "ExtracurricularRecord",
+      "description": "Master extracurricular activity definition.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "nama": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "pembina": { "type": "string", "maxLength": 120 },
+        "keteranganDefault": { "type": "string", "maxLength": 600 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "nama", "pembina", "keteranganDefault", "createdAt", "updatedAt"]
+    },
+    "StudentAssessmentRecord": {
+      "title": "StudentAssessmentRecord",
+      "description": "Per-student summative scores, formative KKTP/tampil flags, extracurricular grades, and kokurikuler narratives.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "summativeBySubject": { "type": "object" },
+        "formativeBySubject": { "type": "object" },
+        "extras": { "type": "array", "description": "Bounded extracurricular records per student (max 20)" },
+        "kokurikulerByDim": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "studentId", "summativeBySubject", "formativeBySubject", "extras", "kokurikulerByDim", "createdAt", "updatedAt"]
+    },
+    "ManagedUser": {
+      "title": "ManagedUser",
+      "description": "Admin-managed user access record with role (admin/guru), active status, and access expiration timestamp.",
+      "type": "object",
+      "properties": {
+        "accessId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "role": { "type": "string", "enum": ["admin", "guru"] },
+        "status": { "type": "string", "enum": ["active", "suspended"] },
+        "hasExpiry": { "type": "boolean" },
+        "expiresAt": { "type": "string", "format": "date-time" },
+        "schoolLabel": { "type": "string", "maxLength": 160 },
+        "notes": { "type": "string", "maxLength": 400 },
+        "createdByUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["accessId", "email", "displayName", "role", "status", "hasExpiry", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "ActiveSession": {
+      "title": "ActiveSession",
+      "description": "Single-device active session lock keyed by normalized email accessId with lease expiration to prevent concurrent logins from kicking existing sessions.",
+      "type": "object",
+      "properties": {
+        "accessId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "sessionId": { "type": "string", "minLength": 12, "maxLength": 96, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "active": { "type": "boolean" },
+        "expiresAt": { "type": "string", "format": "date-time" },
+        "lastLoginAt": { "type": "string", "format": "date-time" },
+        "lastLogoutAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["accessId", "uid", "email", "sessionId", "active", "expiresAt", "createdAt", "updatedAt"]
+    },
+    "AccessRequest": {
+      "title": "AccessRequest",
+      "description": "Automatic queue of unregistered Google login attempts awaiting Admin approval or rejection.",
+      "type": "object",
+      "properties": {
+        "accessId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "photoURL": { "type": "string", "maxLength": 500 },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "attemptCount": { "type": "integer" },
+        "lastAttemptAt": { "type": "string", "format": "date-time" },
+        "reviewedByUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "reviewedAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["accessId", "uid", "email", "displayName", "status", "attemptCount", "lastAttemptAt", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user profile for authenticated teacher or admin."
+    },
+    "/managedUsers/{accessId}": {
+      "schema": { "$ref": "#/entities/ManagedUser" },
+      "description": "Admin-managed access control list defining role and expiration date per user email."
+    },
+    "/activeSessions/{accessId}": {
+      "schema": { "$ref": "#/entities/ActiveSession" },
+      "description": "Active device session lock per user email so concurrent logins are blocked without terminating the existing session."
+    },
+    "/accessRequests/{accessId}": {
+      "schema": { "$ref": "#/entities/AccessRequest" },
+      "description": "Incoming unregistered Google account login requests queued for Admin approval or rejection."
+    },
+    "/workspaces/{userId}": {
+      "schema": { "$ref": "#/entities/WorkspaceConfig" },
+      "description": "Main E-Rapor workspace settings owned by userId."
+    },
+    "/workspaces/{userId}/students/{studentId}": {
+      "schema": { "$ref": "#/entities/StudentRecord" },
+      "description": "Students belonging to the user's E-Rapor workspace."
+    },
+    "/workspaces/{userId}/subjects/{subjectId}": {
+      "schema": { "$ref": "#/entities/SubjectRecord" },
+      "description": "Compulsory subjects and TP units belonging to the user's workspace."
+    },
+    "/workspaces/{userId}/extracurriculars/{extraId}": {
+      "schema": { "$ref": "#/entities/ExtracurricularRecord" },
+      "description": "Extracurricular activities belonging to the user's workspace."
+    },
+    "/workspaces/{userId}/assessments/{studentId}": {
+      "schema": { "$ref": "#/entities/StudentAssessmentRecord" },
+      "description": "All summative, formative, extracurricular, and kokurikuler assessments for a student."
+    }
+  }
+}
